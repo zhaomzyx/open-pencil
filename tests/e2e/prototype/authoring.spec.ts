@@ -17,7 +17,7 @@ test('dragging to a frame adds an undoable action before a numeric condition', a
   const layers = layerDriver(() => page)
   await showView(page, { zoom: 0.65, panX: 12, panY: 45 })
   await layers.select([ids.potion])
-  await page.getByRole('tab', { name: 'Prototype' }).click()
+  await page.getByRole('button', { name: 'Prototype', exact: true }).click()
   const connector = page.getByTestId('prototype-connector')
   const destination = await layers.screenCenter('Potion details')
   await connector.dragTo(canvas.canvas, { targetPosition: destination })
