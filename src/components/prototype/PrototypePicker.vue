@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useI18n } from '@open-pencil/vue/i18n'
+import { useMessages } from '@open-pencil/vue/i18n'
 
 import type { AppPickerItem } from '@/components/ui/select/AppPicker.vue'
 import AppPickerField from '@/components/ui/select/AppPickerField.vue'
@@ -10,7 +10,7 @@ const { label, items, value } = defineProps<{
   value: string
 }>()
 const emit = defineEmits<{ choose: [value: string] }>()
-const { common } = useI18n()
+const common = useMessages('common')
 </script>
 
 <template>

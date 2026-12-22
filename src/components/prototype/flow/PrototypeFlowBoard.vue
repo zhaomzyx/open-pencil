@@ -2,7 +2,7 @@
 import { useResizeObserver } from '@vueuse/core'
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 
-import { useI18n } from '@open-pencil/vue/i18n'
+import { useMessages } from '@open-pencil/vue/i18n'
 import { nextFixedZoom } from '@open-pencil/vue/shared/input'
 
 import { FLOW_GRID_STEP, type FlowPoint, type PrototypeFlow } from '@/app/editor/prototype-flow'
@@ -48,7 +48,9 @@ const emit = defineEmits<{
   arrange: []
 }>()
 
-const { commands, menu, panels } = useI18n()
+const commands = useMessages('commands')
+const menu = useMessages('menu')
+const panels = useMessages('panels')
 const viewport = shallowRef<HTMLElement>()
 const viewportSize = shallowRef({ width: 0, height: 0 })
 const view = ref({ x: 0, y: 0, scale: 1 })

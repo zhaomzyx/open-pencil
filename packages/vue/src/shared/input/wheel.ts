@@ -6,6 +6,7 @@ import { ZOOM_MAX, ZOOM_MIN } from '@open-pencil/core/constants'
 import { emitNavigationTrace } from '@open-pencil/core/profiler'
 
 import { nextFixedZoom } from '#vue/shared/input/fixed-zoom'
+import { useNavigationSettle } from '#vue/shared/input/navigation-settle'
 import { createRafScheduler } from '#vue/shared/input/raf-scheduler'
 
 const WHEEL_DELTA_LINE = 1
@@ -15,7 +16,7 @@ const WHEEL_DELTA_PAGE = 2
  * Wheel navigation follows Figma's, measured in Figma 126 with real trackpad recordings and its
  * own wheel handler. Every event pans twice its delta, at most 120 px. Ctrl+wheel, which is how
  * Chromium reports a touchpad pinch (deltaY = -100 ln scale), zooms by 2^(-deltaY / 50); a
- * mouse wheel zoom (Meta+wheel, or Ctrl with a Windows wheel notch) zooms by e^(-0.005 deltaY).
+ * mouse wheel zoom (Meta+wheel, or Ctrl with a wheel notch) zooms by e^(-0.005 deltaY).
  */
 const PAN_SCALE = 2
 const MAX_PAN_PER_EVENT = 120
@@ -24,7 +25,7 @@ const WHEEL_ZOOM_PER_DELTA = 0.005
 const MAX_ZOOM_STEP = Math.log(10)
 
 /*
- * Windows reports each mouse wheel notch as wheelDelta 120. Figma moves 8 units per notch and
+ * One wheel tick is 120 legacy wheelDelta units. Figma moves 8 units per notch and
  * multiplies the step by 2.5 for each notch that follows within 50 ms in the same direction, up
  * to 120 units, or 40 while zooming, so a slow turn moves 16 px and a fast spin speeds up.
  */
@@ -56,13 +57,13 @@ type WheelAccum = {
 type WheelPanInput = Pick<WheelEvent, 'deltaX' | 'deltaY' | 'deltaMode' | 'shiftKey'>
 type WheelModifierInput = Pick<WheelEvent, 'ctrlKey' | 'metaKey'>
 
-/** The wheel event fields navigation reads; `wheelDeltaX/Y` are Chromium's legacy notch fields. */
+/** The wheel event fields navigation reads, including the engines' legacy notch fields. */
 export type WheelInput = WheelPanInput &
   WheelModifierInput &
   Pick<WheelEvent, 'timeStamp'> & { wheelDeltaX?: number; wheelDeltaY?: number }
 
 export type WheelPanDelta = { dx: number; dy: number }
-export type WheelPlatform = 'mac' | 'windows' | 'other'
+export type WheelPlatform = 'mac' | 'windows' | 'webkitgtk' | 'other'
 export type WheelMode = 'pan' | 'zoom'
 export type WheelNavigationOptions = { mode: WheelMode; isEnabled: () => boolean }
 export type WheelStep =
@@ -73,7 +74,16 @@ export type WheelStep =
 export function currentWheelPlatform(): WheelPlatform {
   if (typeof navigator === 'undefined') return 'other'
   if (/Mac|iPhone|iPad|iPod/.test(navigator.platform)) return 'mac'
-  return /Win/.test(navigator.platform) ? 'windows' : 'other'
+  if (/Win/.test(navigator.platform)) return 'windows'
+  const { platform, userAgent } = navigator
+  if (
+    /Linux/.test(platform) &&
+    /AppleWebKit\//.test(userAgent) &&
+    !/Chrom(?:e|ium)\//.test(userAgent)
+  ) {
+    return 'webkitgtk'
+  }
+  return 'other'
 }
 
 function normalizedWheelDelta(event: WheelPanInput): WheelPanDelta {
@@ -118,14 +128,37 @@ function windowsNotches(event: WheelInput): WheelPanDelta | null {
   return { dx: notches.dx / WHEEL_NOTCH, dy: notches.dy / WHEEL_NOTCH }
 }
 
+/** WebKitGTK exposes wheel ticks separately from pixel distance, including fractional ticks. */
+function webkitGtkNotches(event: WheelInput): WheelPanDelta | null {
+  const x = event.wheelDeltaX ?? 0
+  const y = event.wheelDeltaY ?? 0
+  if (!x && !y) return null
+  return { dx: -x / WHEEL_NOTCH, dy: -y / WHEEL_NOTCH }
+}
+
+/**
+ * Chromium and Firefox on Linux report a Ctrl+wheel notch as whole pixels or lines and count it
+ * in wheelDelta, 120 per notch. A Chromium pinch is never a whole number of pixels, even when a
+ * busy page merges its updates into one large event.
+ */
+function ctrlWheelNotches(event: WheelInput): WheelPanDelta | null {
+  const lines = event.deltaMode === WHEEL_DELTA_LINE || event.deltaMode === WHEEL_DELTA_PAGE
+  if (!lines && (!Number.isInteger(event.deltaX) || !Number.isInteger(event.deltaY))) return null
+  const x = event.wheelDeltaX ?? 0
+  const y = event.wheelDeltaY ?? 0
+  if (x || y) return { dx: -x / WHEEL_NOTCH, dy: -y / WHEEL_NOTCH }
+  return { dx: Math.sign(event.deltaX), dy: Math.sign(event.deltaY) }
+}
+
 function zoomStep(delta: number, perDelta: number): WheelStep {
   const exponent = Math.max(-MAX_ZOOM_STEP, Math.min(MAX_ZOOM_STEP, -delta * perDelta))
   return { kind: 'zoom', scale: Math.exp(exponent) }
 }
 
 /**
- * Turns wheel events into pan and zoom steps. It keeps the last Windows notch so a fast spin
- * accelerates, so each canvas uses its own. `zoomSpeed` scales modifier zoom.
+ * Turns wheel events into pan and zoom steps. It keeps the last mouse wheel notch so a fast spin
+ * accelerates, so each canvas uses its own. `zoomSpeed` scales modifier zoom; workbench `mode`
+ * uses fixed ratios for unmodified vertical wheel input and presets for Shift+wheel.
  */
 export function createWheelSteps(
   platform: WheelPlatform = currentWheelPlatform(),
@@ -166,7 +199,10 @@ export function createWheelSteps(
       }
     }
 
-    const notches = platform === 'windows' ? windowsNotches(event) : null
+    let notches: WheelPanDelta | null = null
+    if (platform === 'windows') notches = windowsNotches(event)
+    else if (platform === 'webkitgtk' && modifiedZoom) notches = webkitGtkNotches(event)
+    else if (platform === 'other' && event.ctrlKey) notches = ctrlWheelNotches(event)
     const delta = notches ? notchStep(event, notches, modifiedZoom) : normalizedWheelDelta(event)
 
     if (modifiedZoom) {
@@ -182,8 +218,6 @@ export function createWheelSteps(
     return { kind: 'pan', dx, dy }
   }
 }
-
-const NAVIGATION_SETTLE_DELAY_MS = 120
 
 /**
  * Wheel and pinch zoom on the canvas. `zoomSpeed` scales modifier zoom: 1 keeps Figma's rate,
@@ -206,17 +240,7 @@ export function setupWheelPanZoom(
   }
 
   const wheelStep = createWheelSteps(currentWheelPlatform(), zoomSpeed, options?.mode)
-  let settleTimer: ReturnType<typeof setTimeout> | null = null
-
-  function scheduleSettle() {
-    if (settleTimer !== null) clearTimeout(settleTimer)
-    editor.setNavigationPhase('settling')
-    settleTimer = setTimeout(() => {
-      settleTimer = null
-      editor.setNavigationPhase('idle')
-      editor.requestRepaint()
-    }, NAVIGATION_SETTLE_DELAY_MS)
-  }
+  const { navigate, scheduleSettle } = useNavigationSettle(editor)
 
   function flushWheel() {
     // Split panes share the editor viewport. A later event can switch panes before this frame.
@@ -264,7 +288,7 @@ export function setupWheelPanZoom(
     })
 
     const step = wheelStep(event)
-    editor.setNavigationPhase(step.kind === 'pan' ? 'pan' : 'zoom', performance.now())
+    navigate(step.kind === 'pan' ? 'pan' : 'zoom', performance.now())
 
     if (step.kind !== 'pan') {
       const rect = canvas.getBoundingClientRect()
@@ -298,6 +322,5 @@ export function setupWheelPanZoom(
 
   onScopeDispose(() => {
     wheelScheduler.cancel()
-    if (settleTimer !== null) clearTimeout(settleTimer)
   })
 }

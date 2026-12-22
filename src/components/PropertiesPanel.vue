@@ -9,7 +9,9 @@ import CodePanel from './CodePanel.vue'
 import CommentsPanel from './comments/CommentsPanel.vue'
 import DesignCheckPanel from './design-check/DesignCheckPanel.vue'
 import DesignPanel from './DesignPanel.vue'
+import MotionPanel from './motion/panel/MotionPanel.vue'
 import PrototypePanel from './prototype/PrototypePanel.vue'
+import AnimatePanel from './slides/animate/AnimatePanel.vue'
 
 const { view, active } = defineProps<{
   view: PropertiesTab | 'history' | 'comments'
@@ -27,6 +29,8 @@ const { view, active } = defineProps<{
     <CommentsPanel v-else-if="view === 'comments'" />
     <DesignPanel v-else-if="view === 'design'" />
     <PrototypePanel v-else-if="view === 'prototype'" :active="active" />
+    <MotionPanel v-else-if="view === 'motion'" />
+    <AnimatePanel v-else-if="view === 'animate'" />
     <CodePanel v-else-if="view === 'code'" :active="active" />
     <DesignCheckPanel v-else-if="view === 'lint'" :active="active" />
     <ChatPanel v-else />

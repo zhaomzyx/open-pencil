@@ -2,6 +2,7 @@ import { readFigDocument } from '@/app/document/io/fig'
 import { documentFileName } from '@/app/document/io/names'
 import { getRecoveryStore, type RecoverySnapshotMeta } from '@/app/document/recovery'
 import { recoverySessionId } from '@/app/document/recovery/session'
+import type { EditorStore } from '@/app/editor/session'
 import { rememberRecentBrowserFile } from '@/app/recent-files'
 import { figFile } from '@/app/tabs/open/fig'
 import {
@@ -20,10 +21,14 @@ export async function discardRecoverySnapshot(id: string): Promise<void> {
   await getRecoveryStore().remove(id)
 }
 
-const pendingRestores = new Map<string, Promise<void>>()
+const pendingRestores = new Map<string, Promise<EditorStore>>()
 
-/** Repeated opens share the read, decode and adoption of the recovery copy. */
-export function restoreRecoverySnapshot(id: string): Promise<void> {
+/**
+ * Opens a recovery copy in a tab, which takes it over: it becomes that tab's recovery copy, and
+ * this window's, so no other window offers it while it is open here. Repeated opens share the
+ * read, decode and adoption of the recovery copy.
+ */
+export function restoreRecoverySnapshot(id: string): Promise<EditorStore> {
   const pending = pendingRestores.get(id)
   if (pending) return pending
   const restore = openRecoveryCopy(id).finally(() => pendingRestores.delete(id))
@@ -31,8 +36,8 @@ export function restoreRecoverySnapshot(id: string): Promise<void> {
   return restore
 }
 
-/** The tab takes over the recovery copy once its document opens. */
-async function openRecoveryCopy(id: string): Promise<void> {
+/** Opens the recovery copy `id` in a tab; resolves to that tab's store. */
+async function openRecoveryCopy(id: string): Promise<EditorStore> {
   const snapshot = await getRecoveryStore().read(id)
   if (!snapshot) throw new Error('Recovery snapshot is no longer available')
 
@@ -82,4 +87,5 @@ async function openRecoveryCopy(id: string): Promise<void> {
   } finally {
     if (succeeded) load.complete()
   }
+  return store
 }

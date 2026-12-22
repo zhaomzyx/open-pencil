@@ -16,6 +16,8 @@
   "previewing": "プレビュー中",
   "showInteractions": "インタラクションを表示",
   "resetPreview": "リセット",
+  "pausePreview": "モーションを一時停止",
+  "playPreview": "モーションを再生",
   "leavePreview": "プレビューを終了 ({shortcut})",
   "startPreview": "プレビュー ({shortcut})"
 }

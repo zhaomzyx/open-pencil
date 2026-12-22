@@ -2,13 +2,13 @@
 import { computed, ref } from 'vue'
 
 import { inspectPrototype } from '@open-pencil/core/openpencil-api'
-import { useCodeMessages } from '@open-pencil/vue/i18n'
+import { useMessages } from '@open-pencil/vue/i18n'
 
 import { useEditorStore } from '@/app/editor/active-store'
 import AppCollapsible from '@/components/ui/collapsible/AppCollapsible.vue'
 
 const store = useEditorStore()
-const messages = useCodeMessages()
+const messages = useMessages('code')
 const open = ref(true)
 const summary = computed(() => {
   void store.state.sceneVersion

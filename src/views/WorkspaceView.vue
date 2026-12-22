@@ -6,10 +6,12 @@ import { whenever } from '@vueuse/core'
 import { computed, onMounted, onUnmounted, provide, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
+import { showsRoomDocument } from '@open-pencil/collab'
 import { resolveEditorProfile } from '@open-pencil/core'
+import { readEmbedderOrigin } from '@open-pencil/embed'
 import { errorMessage } from '@open-pencil/std/errors'
 import { useViewportKind } from '@open-pencil/vue/editor/viewport-kind'
-import { useI18n } from '@open-pencil/vue/i18n'
+import { useMessages } from '@open-pencil/vue/i18n'
 
 import {
   aiSetupDialogOpen,
@@ -23,11 +25,11 @@ import { offerCampaignPrompt, startCampaignClock } from '@/app/campaigns'
 import { openingCloudLink, shownEditorStore, versionPreviewKey } from '@/app/cloud/integration'
 import { useJoinRoom } from '@/app/collab/join'
 import { bindDesktopRoomLinks } from '@/app/collab/room/links'
-import { showsRoomDocument } from '@/app/collab/room/status'
 import { COLLAB_KEY, useCollab } from '@/app/collab/use'
 import { openDemoDocument } from '@/app/demo/document'
-import type { PendingOpenFile } from '@/app/document/io/pending-open'
+import { startEmbedderBridge } from '@/app/document/io/embedder'
 import { openPendingFiles } from '@/app/document/io/pending-open'
+import type { PendingOpenFile } from '@/app/document/io/pending-open'
 import { openWebLinkFromLocation, withoutWebLinkParams } from '@/app/document/io/web-link'
 import { setActiveEditorStore } from '@/app/editor/active-store'
 import { focusNodesByName } from '@/app/editor/selection/focus'
@@ -35,6 +37,7 @@ import { notificationMessages } from '@/app/i18n/notifications'
 import { appRuntimeConfig } from '@/app/runtime/config'
 import { useDocumentDrop } from '@/app/shell/document-drop'
 import { useKeyboard } from '@/app/shell/keyboard/use'
+import type { LayersPanelView } from '@/app/shell/layout-storage'
 import { useEditorMenu } from '@/app/shell/menu/use'
 import { toast } from '@/app/shell/ui'
 import { useEditorWheelGuard } from '@/app/shell/wheel/use'
@@ -45,7 +48,9 @@ import {
   createDocumentTab,
   createTab,
   getActiveStore,
+  getTabForStore,
   getTabsSnapshot,
+  openFileInNewTab,
   tabCount,
   type Tab
 } from '@/app/tabs'
@@ -61,12 +66,10 @@ import {
   CloudVersionDialog
 } from '@/components/cloud/integration'
 import CommandPalette from '@/components/commands/CommandPalette.vue'
-import EditorWorkspace from '@/components/editor/EditorWorkspace.vue'
 import EditorWorkspaceMenubar from '@/components/editor/EditorWorkspaceMenubar.vue'
+import { useWarmWorkspaces } from '@/components/editor/useWarmWorkspaces'
 import FileApiBanner from '@/components/FileApiBanner.vue'
-import FontStatusBanner from '@/components/font-status/FontStatusBanner.vue'
 import HomeWorkspace from '@/components/home/HomeWorkspace.vue'
-import type { LayersPanelView } from '@/components/LayersPanel.vue'
 import RenameSelectionDialog from '@/components/selection/RenameSelectionDialog.vue'
 import LoadingScreen from '@/components/shell/LoadingScreen.vue'
 import TabBar from '@/components/TabBar.vue'
@@ -99,6 +102,9 @@ const canvasAlone = computed(() => {
 const showPanels = computed(
   () => !!shownDocument.value?.tab.store.state.showUI && !canvasAlone.value
 )
+const { workspaceFor, include: warmWorkspaces } = useWarmWorkspaces(() =>
+  shown.value?.tab.kind === 'document' ? shown.value : null
+)
 // Shortcuts, menus, and the clipboard act on what the tab shows.
 watch(
   () => shown.value?.tab.store,
@@ -126,7 +132,7 @@ watch(
 const opensCloudLink = ['documentId', 'shareId', 'invitationId'].some(
   (param) => typeof route.params[param] === 'string'
 )
-const { collaboration } = useI18n()
+const collaboration = useMessages('collaboration')
 const joinRoomFromInput = useJoinRoom()
 
 /**
@@ -283,6 +289,8 @@ async function bindAssociatedFileOpen(): Promise<void> {
 }
 
 let stopWebMCP: (() => void) | undefined
+let stopEmbedderBridge: (() => void) | undefined
+let unmounted = false
 
 onMounted(async () => {
   stopWebMCP = startWebMCP(getActiveStore)
@@ -313,10 +321,19 @@ onMounted(async () => {
     } catch (error) {
       console.error('[Web link]', error)
     }
+    const embedder = readEmbedderOrigin(window.location.search)
+    if (embedder && window.parent !== window && !unmounted) {
+      stopEmbedderBridge = startEmbedderBridge(embedder, window, {
+        open: openFileInNewTab,
+        isOpen: (store) => getTabForStore(store) !== undefined
+      })
+    }
   }
 })
 
 onUnmounted(() => {
+  unmounted = true
+  stopEmbedderBridge?.()
   stopWebMCP?.()
   void stopMCPRuntime()
   fileAssociationCleanup.value?.()
@@ -329,7 +346,6 @@ onUnmounted(() => {
     <CloudMovingBanner />
     <FileApiBanner />
     <ColorSpaceBanner />
-    <FontStatusBanner />
     <CloudCreditsBanner />
     <CloudEditorUpdateBanner />
     <CloudCommunityBanner />
@@ -342,15 +358,18 @@ onUnmounted(() => {
     />
     <TabBar />
     <CloudVersionDialog />
-    <EditorWorkspace
-      v-if="shownDocument"
-      :key="shownDocument.key"
-      v-model:layers-panel="layersPanel"
-      :tab="shownDocument.tab"
-      :canvas-alone="canvasAlone"
-      :show-panels="showPanels"
-    />
-    <HomeWorkspace v-else @new-document="createDocumentTab" />
+    <KeepAlive :include="warmWorkspaces">
+      <component
+        :is="workspaceFor(shownDocument.key)"
+        v-if="shownDocument"
+        :key="shownDocument.key"
+        v-model:layers-panel="layersPanel"
+        :tab="shownDocument.tab"
+        :canvas-alone="canvasAlone"
+        :show-panels="showPanels"
+      />
+    </KeepAlive>
+    <HomeWorkspace v-if="!shownDocument" @new-document="createDocumentTab" />
     <LoadingScreen v-if="openingCloudLink" />
   </div>
 </template>

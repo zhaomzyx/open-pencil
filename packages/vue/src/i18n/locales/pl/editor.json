@@ -16,6 +16,8 @@
   "previewing": "Podgląd",
   "showInteractions": "Pokaż interakcje",
   "resetPreview": "Resetuj",
+  "pausePreview": "Wstrzymaj ruch",
+  "playPreview": "Odtwórz ruch",
   "leavePreview": "Zakończ podgląd ({shortcut})",
   "startPreview": "Podgląd ({shortcut})"
 }

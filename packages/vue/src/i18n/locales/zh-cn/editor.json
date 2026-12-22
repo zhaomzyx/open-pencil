@@ -16,6 +16,8 @@
   "previewing": "预览中",
   "showInteractions": "交互提示",
   "resetPreview": "重置",
+  "pausePreview": "暂停动效",
+  "playPreview": "播放动效",
   "leavePreview": "退出预览 ({shortcut})",
   "startPreview": "预览 ({shortcut})"
 }

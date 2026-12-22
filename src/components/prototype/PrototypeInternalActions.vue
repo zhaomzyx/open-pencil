@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { focusStyles } from '@open-pencil/theme'
-import { useI18n } from '@open-pencil/vue/i18n'
+import { useMessages } from '@open-pencil/vue/i18n'
 
 const { interactions } = defineProps<{
   interactions: Array<{
@@ -13,7 +13,7 @@ const emit = defineEmits<{
   select: [nodeId: string]
   hover: [nodeId: string, active: boolean]
 }>()
-const { panels } = useI18n()
+const panels = useMessages('panels')
 </script>
 
 <template>

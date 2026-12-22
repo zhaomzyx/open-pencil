@@ -6,7 +6,7 @@ import { computed, onBeforeUnmount, shallowReactive, shallowRef, watch } from 'v
 import { UndoManager } from '@open-pencil/scene-graph/undo'
 import { editorCommandShortcuts } from '@open-pencil/vue/editor/commands'
 import { isEditing } from '@open-pencil/vue/editor/keyboard'
-import { useI18n } from '@open-pencil/vue/i18n'
+import { useMessages } from '@open-pencil/vue/i18n'
 import { useSceneComputed } from '@open-pencil/vue/internal/scene-computed'
 
 import { useEditorStore } from '@/app/editor/active-store'
@@ -28,7 +28,8 @@ import PrototypeFlowBoard from './PrototypeFlowBoard.vue'
 
 const open = defineModel<boolean>('open', { required: true })
 const store = useEditorStore()
-const { common, panels } = useI18n()
+const common = useMessages('common')
+const panels = useMessages('panels')
 const pageId = computed(() => store.state.currentPageId)
 const pageName = useSceneComputed(() => store.graph.getNode(pageId.value)?.name ?? '')
 const emptyFlow: PrototypeFlow = { frames: [], edges: [] }
@@ -37,7 +38,11 @@ const flow = useSceneComputed(() =>
 )
 
 const layouts = new Map<string, ReadonlyMap<string, FlowPoint>>()
-const layoutHistories = new Map<string, UndoManager>()
+type FlowLayoutChange = {
+  before: ReadonlyMap<string, FlowPoint>
+  after: ReadonlyMap<string, FlowPoint>
+}
+const layoutHistories = new Map<string, UndoManager<FlowLayoutChange>>()
 const positions = shallowRef<ReadonlyMap<string, FlowPoint>>(new Map())
 
 function currentLayoutKey() {
@@ -83,7 +88,9 @@ function recordLayoutChange(label: string, next: ReadonlyMap<string, FlowPoint>)
 
   let history = layoutHistories.get(key)
   if (!history) {
-    history = new UndoManager()
+    history = new UndoManager<FlowLayoutChange>({
+      apply: (change, side) => applyLayout(change[side])
+    })
     layoutHistories.set(key, history)
   }
 
@@ -94,11 +101,8 @@ function recordLayoutChange(label: string, next: ReadonlyMap<string, FlowPoint>)
     positions.value = arrangePrototypeFlow(flow.value, rememberLayout(key, next))
   }
 
-  history.apply({
-    label,
-    forward: () => applyLayout(after),
-    inverse: () => applyLayout(before)
-  })
+  applyLayout(after)
+  history.push({ label, changes: [{ before, after }] })
 }
 
 function moveCard(id: string, point: FlowPoint) {

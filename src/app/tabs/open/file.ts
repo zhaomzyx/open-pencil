@@ -78,6 +78,8 @@ export interface OpenedWebPage {
   viewport?: DesignViewport
   /** Renders the page in the desktop app first, so its scripts build it. */
   render?: boolean
+  /** The page has no HTML but what rendering it gives, as when its site let only a browser in. */
+  rendersOnly?: boolean
 }
 
 export interface OpenInTabOptions {
@@ -231,6 +233,7 @@ export async function openFileInNewTab(
       load
     )
     if (isFig && path) refreshOpenedFigCover(path, store)
+    signal?.throwIfAborted()
     completion.resolve(undefined)
     succeeded = true
     return store

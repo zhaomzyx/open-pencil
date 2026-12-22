@@ -11,6 +11,7 @@ import {
 } from '@open-pencil/scene-graph/prototype'
 
 import { getNodeEditCapability } from './capabilities'
+import { recordEdit } from './history/edit'
 import type { EditorContext } from './types'
 
 export function createPrototypeActions(ctx: EditorContext) {
@@ -38,17 +39,16 @@ export function createPrototypeActions(ctx: EditorContext) {
       return false
     return action.type !== 'ifNumber' || action.actions.every(valid)
   }
+  function write(id: string, spec: PrototypeSpec) {
+    const current = ctx.graph.getNode(id)
+    if (!current || isEqual(readPrototype(current), spec)) return
+    // Patch against the current layer so other plug-in data survives the edit and its replay.
+    ctx.graph.updateNode(current.id, prototypePatch(current, spec))
+    ctx.requestRender()
+  }
   function change(node: SceneNode, next: PrototypeSpec, label: string) {
-    const previous = readPrototype(node)
-    if (isEqual(previous, next)) return
-    // Recompute the patch against the current layer on replay so other plug-in data survives undo.
-    const write = (spec: PrototypeSpec) => {
-      const current = ctx.graph.getNode(node.id)
-      if (current) ctx.graph.updateNode(current.id, prototypePatch(current, spec))
-      ctx.requestRender()
-    }
-    write(next)
-    ctx.undo.push({ label, forward: () => write(next), inverse: () => write(previous) })
+    if (isEqual(readPrototype(node), next)) return
+    recordEdit(ctx, { label, selection: 'keep' }, () => write(node.id, next))
   }
   function setPrototypeStart(id: string, enabled: boolean) {
     const node = source(id)
@@ -60,10 +60,11 @@ export function createPrototypeActions(ctx: EditorContext) {
       : []
     if (previous.some((other) => !editable(other))) return
     const label = 'Set prototype start'
-    ctx.undo.runBatch(label, () => {
+    const next = { ...readPrototype(node), start: enabled || undefined }
+    recordEdit(ctx, { label, selection: 'keep' }, () => {
       for (const other of previous)
-        change(other, { ...readPrototype(other), start: undefined }, label)
-      change(node, { ...readPrototype(node), start: enabled || undefined }, label)
+        write(other.id, { ...readPrototype(other), start: undefined })
+      write(node.id, next)
     })
   }
   function setPrototypeActions(id: string, actions: PrototypeAction[]) {

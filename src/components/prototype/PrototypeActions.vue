@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 
 import type { PrototypeAction } from '@open-pencil/scene-graph/prototype'
-import { useI18n } from '@open-pencil/vue/i18n'
+import { useMessages } from '@open-pencil/vue/i18n'
 
 import NumberField from '@/components/inputs/NumberField.vue'
 import AppButton from '@/components/ui/button/AppButton.vue'
@@ -17,7 +17,8 @@ const { actions, frames, variables } = defineProps<{
   variables: AppPickerItem[]
 }>()
 const emit = defineEmits<{ update: [actions: PrototypeAction[]] }>()
-const { panels, common } = useI18n()
+const panels = useMessages('panels')
+const common = useMessages('common')
 type Kind = PrototypeAction['type']
 const pending = ref<Kind | null>(null)
 const labels = computed(

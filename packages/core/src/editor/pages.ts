@@ -1,8 +1,7 @@
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
-import { instanceMainComponent } from '@open-pencil/scene-graph/instances'
+import { instanceMainComponent, keepUsedMainComponents } from '@open-pencil/scene-graph/instances'
 import type { Color } from '@open-pencil/scene-graph/primitives'
 
-import { restoreSubtree, snapshotSubtree } from '#core/editor/history/subtree'
 import {
   getPageColor,
   setDefaultPageBackground,
@@ -20,6 +19,8 @@ import {
 import { computeAllLayouts } from '#core/layout'
 import { prepareGraphFonts } from '#core/text/prepare'
 
+import { recordEdit } from './history/edit'
+import type { PageViewUndoChange } from './history/step'
 import { createPageLayouts } from './pages/layouts'
 import { createPageViewportStore } from './pages/viewports'
 import type { EditorContext } from './types'
@@ -98,9 +99,45 @@ export function createPageActions(ctx: EditorContext, drawing?: PageDrawing) {
   ctx.onEditorEvent('node:updated', (id, changes) => {
     if (id === ctx.state.currentPageId && changes.source) syncPageColor()
   })
+  // Undo or redo can take away the page on screen, as one that brings back pages an edit replaced
+  // does: the page the edit was made from opens, where it exists, else the first page.
+  ctx.onEditorEvent('history:changed', (change, step) => {
+    if (change !== 'undo' && change !== 'redo') return
+    if (ctx.graph.getNode(ctx.state.currentPageId)) return
+    const side = change === 'undo' ? 'before' : 'after'
+    if (step?.changes.some((item) => item.kind === 'page-view' && item.side === side)) return
+    const madeFrom = step?.changes.flatMap((item) =>
+      item.kind === 'document' ? [item.change.pageId] : []
+    )
+    const target =
+      madeFrom?.find((pageId) => ctx.graph.getNode(pageId)?.type === 'CANVAS') ??
+      ctx.graph.getPages().at(0)?.id
+    if (target) void switchPage(target)
+  })
   let populationWorkerInstance: ReturnType<typeof createFigPopulationWorker> | undefined
   let populationWorkerGeneration = 0
   let pageSwitchGeneration = 0
+  function pushPageView(change: Omit<PageViewUndoChange, 'kind'>) {
+    ctx.undo.push({ label: 'Page view', changes: [{ kind: 'page-view', ...change }] })
+  }
+  ctx.handleUndoChange('page-view', (change, side) => {
+    if (change.side !== side) return
+    if (
+      change.when === 'missing' &&
+      ctx.graph.getNode(ctx.state.currentPageId)?.type === 'CANVAS'
+    )
+      return
+    const target = ctx.graph.getNode(change.pageId)
+    const targetId =
+      target?.type === 'CANVAS' ? target.id : ctx.graph.getPages().at(0)?.id
+    if (!targetId) return
+    if (targetId === ctx.state.currentPageId) {
+      pageSwitchGeneration++
+      syncPageColor()
+      return
+    }
+    void switchPage(targetId)
+  })
   // Off-screen preparations per document, shared by concurrent callers and kept once they
   // succeed. Later edits lay out their own scope, as they do on the page on screen.
   const offscreenPreparations = new WeakMap<SceneGraph, Map<string, Promise<boolean>>>()
@@ -211,6 +248,7 @@ export function createPageActions(ctx: EditorContext, drawing?: PageDrawing) {
     if (previousPageId !== prepared.pageId) {
       ctx.emitEditorEvent('page:changed', prepared.pageId, previousPageId)
     }
+    ctx.emitEditorEvent('page:shown', prepared.pageId)
     ctx.requestRender()
     return true
   }
@@ -306,56 +344,23 @@ export function createPageActions(ctx: EditorContext, drawing?: PageDrawing) {
     pageViewportStore.clearPageViewports()
   }
 
-  function removePage(pageId: string, preferredPageId?: string): boolean {
-    const pages = ctx.graph.getPages()
-    const index = pages.findIndex((page) => page.id === pageId)
-    if (pages.length <= 1 || index === -1) return false
-
-    const needsPage =
-      ctx.state.currentPageId === pageId ||
-      ctx.graph.getNode(ctx.state.currentPageId)?.type !== 'CANVAS'
-    const nextPage = needsPage
-      ? (pages.find((page) => page.id === preferredPageId && page.id !== pageId) ??
-        pages[index + 1] ??
-        pages[index - 1])
-      : undefined
-
-    pageSwitchGeneration++
-    ctx.graph.deleteNode(pageId)
-    pageViewportStore.deletePageViewport(pageId)
-    if (nextPage) void switchPage(nextPage.id)
-    return true
-  }
-
-  function restorePage(pageId: string, index: number, snapshot: Map<string, SceneNode>): boolean {
-    const page = snapshot.get(pageId)
-    if (!page || ctx.graph.getNode(pageId)) return false
-
-    restoreSubtree(ctx.graph, page, ctx.graph.rootId, snapshot)
-    ctx.graph.insertChildAt(pageId, ctx.graph.rootId, index)
-    return true
-  }
-
   function addPage(name?: string) {
     const pages = ctx.graph.getPages()
     const pageName = name ?? `Page ${pages.length + 1}`
     const previousPageId = ctx.state.currentPageId
-    const page = ctx.graph.addPage(pageName)
-    setDefaultPageBackground(ctx.graph, page, ctx.state.theme)
-    const pageIndex = ctx.graph.getNode(ctx.graph.rootId)?.childIds.indexOf(page.id) ?? pages.length
-    const snapshot = snapshotSubtree(ctx.graph, page.id)
-
-    ctx.undo.push({
-      label: 'Add page',
-      forward: () => {
-        if (restorePage(page.id, pageIndex, snapshot)) void switchPage(page.id)
-      },
-      inverse: () => {
-        removePage(page.id, previousPageId)
-      }
+    let pageId = ''
+    ctx.undo.runBatch('Add page', () => {
+      pushPageView({ side: 'before', pageId: previousPageId, when: 'missing' })
+      const page = recordEdit(ctx, { label: 'Add page', selection: 'keep' }, () => {
+        const added = ctx.graph.addPage(pageName)
+        setDefaultPageBackground(ctx.graph, added, ctx.state.theme)
+        return added
+      })
+      pageId = page.id
+      pushPageView({ side: 'after', pageId, when: 'always' })
     })
-    void switchPage(page.id)
-    return page.id
+    void switchPage(pageId)
+    return pageId
   }
 
   function deletePage(pageId: string) {
@@ -364,25 +369,27 @@ export function createPageActions(ctx: EditorContext, drawing?: PageDrawing) {
     if (pages.length <= 1 || idx === -1) return
 
     if (isReaderPagePending(ctx.graph, pageId)) recoverReaderPage(ctx.graph, pageId)
-    const snapshot = snapshotSubtree(ctx.graph, pageId)
-    const rootIndex = ctx.graph.getNode(ctx.graph.rootId)?.childIds.indexOf(pageId) ?? idx
-
-    if (!removePage(pageId)) return
-    ctx.undo.push({
-      label: 'Delete page',
-      forward: () => {
-        removePage(pageId)
-      },
-      inverse: () => {
-        if (!restorePage(pageId, rootIndex, snapshot)) return
-        if (ctx.state.currentPageId === pageId) {
-          pageSwitchGeneration++
-          syncPageColor()
-        } else if (ctx.graph.getNode(ctx.state.currentPageId)?.type !== 'CANVAS') {
-          void switchPage(pageId)
+    const needsPage =
+      ctx.state.currentPageId === pageId ||
+      ctx.graph.getNode(ctx.state.currentPageId)?.type !== 'CANVAS'
+    const nextPage = needsPage ? (pages[idx + 1] ?? pages[idx - 1]) : undefined
+    const neighborPageId = (pages[idx + 1] ?? pages[idx - 1])?.id ?? pageId
+    ctx.undo.runBatch('Delete page', () => {
+      pushPageView({ side: 'before', pageId, when: 'missing' })
+      recordEdit(
+        ctx,
+        { label: 'Delete page', pageId: nextPage?.id ?? pageId, selection: 'keep' },
+        () => {
+          // A main component that instances on other pages use moves to the internal page.
+          keepUsedMainComponents(ctx.graph, [pageId])
+          ctx.graph.deleteNode(pageId)
         }
-      }
+      )
+      pushPageView({ side: 'after', pageId: neighborPageId, when: 'missing' })
     })
+    pageSwitchGeneration++
+    pageViewportStore.deletePageViewport(pageId)
+    if (nextPage) void switchPage(nextPage.id)
   }
 
   function movePage(pageId: string, index: number) {
@@ -402,29 +409,15 @@ export function createPageActions(ctx: EditorContext, drawing?: PageDrawing) {
       if (rootIndex !== -1) ctx.graph.insertChildAt(pageId, ctx.graph.rootId, rootIndex)
     }
 
-    moveTo(nextIndex)
-    ctx.undo.push({
-      label: 'Move page',
-      forward: () => moveTo(nextIndex),
-      inverse: () => moveTo(currentIndex)
-    })
+    recordEdit(ctx, { label: 'Move page', selection: 'keep' }, () => moveTo(nextIndex))
   }
 
   function renamePage(pageId: string, name: string) {
     const page = ctx.graph.getNode(pageId)
     if (page?.type !== 'CANVAS' || page.name === name) return
-    const previousName = page.name
-    ctx.graph.updateNode(pageId, { name })
-    const rename = (nextName: string) => {
-      if (ctx.graph.getNode(pageId)?.type === 'CANVAS') {
-        ctx.graph.updateNode(pageId, { name: nextName })
-      }
-    }
-    ctx.undo.push({
-      label: 'Rename page',
-      forward: () => rename(name),
-      inverse: () => rename(previousName)
-    })
+    recordEdit(ctx, { label: 'Rename page', selection: 'keep' }, () =>
+      ctx.graph.updateNode(pageId, { name })
+    )
   }
 
   function setPageColor(color: Color) {

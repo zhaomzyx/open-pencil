@@ -105,6 +105,8 @@ const LEGACY_PANEL_DOCK_KEY = 'open-pencil:panel-dock'
 export const WORKSPACE_DOCK_ITEM_IDS = [
   'design',
   'prototype',
+  'motion',
+  'animate',
   'code',
   'ai',
   'lint',
@@ -170,8 +172,17 @@ const legacyPanelDockSchema = v.pipe(
   })
 )
 
-const PROPERTY_DOCK_ITEMS = ['design', 'prototype', 'code', 'ai', 'lint'] as const
+const PROPERTY_DOCK_ITEMS = [
+  'design',
+  'prototype',
+  'code',
+  'ai',
+  'lint',
+  'motion',
+  'animate'
+] as const
 const LAYER_DOCK_ITEMS = ['pages', 'layers', 'assets'] as const
+export type LayersPanelView = (typeof LAYER_DOCK_ITEMS)[number]
 const propertyDockItemSet = new Set<WorkspaceDockStoredItem>(PROPERTY_DOCK_ITEMS)
 const layerDockItemSet = new Set<WorkspaceDockStoredItem>(LAYER_DOCK_ITEMS)
 const DEFAULT_FLOATING: WorkspaceDockFloating[] = []

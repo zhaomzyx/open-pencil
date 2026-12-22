@@ -8,7 +8,7 @@ import {
   type PrototypeAction
 } from '@open-pencil/scene-graph/prototype'
 import { useSelectionState } from '@open-pencil/vue/editor/selection-state'
-import { useI18n } from '@open-pencil/vue/i18n'
+import { useMessages } from '@open-pencil/vue/i18n'
 import { useSceneComputed } from '@open-pencil/vue/internal/scene-computed'
 
 import { useEditorStore } from '@/app/editor/active-store'
@@ -33,7 +33,7 @@ interface PrototypeInternalInteraction {
 
 const { active } = defineProps<{ active: boolean }>()
 const store = useEditorStore()
-const { panels } = useI18n()
+const panels = useMessages('panels')
 const { selectedNode, selectedCount } = useSelectionState()
 const node = useSceneComputed(() => {
   const layer = selectedNode.value

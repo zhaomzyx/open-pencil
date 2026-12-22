@@ -17,5 +17,7 @@
   "showInteractions": "إظهار التفاعلات",
   "startPreview": "معاينة ({shortcut})",
   "resetPreview": "إعادة تعيين",
+  "pausePreview": "إيقاف الحركة مؤقتًا",
+  "playPreview": "تشغيل الحركة",
   "leavePreview": "مغادرة المعاينة ({shortcut})"
 }

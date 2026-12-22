@@ -1,7 +1,5 @@
 import { params } from '@nanostores/i18n'
 
-import { i18n } from '#vue/i18n/create'
-
 export const codeMessageDefaults = {
   source: 'Code source',
   prototypeInteraction: 'Prototype interaction',
@@ -9,9 +7,11 @@ export const codeMessageDefaults = {
   sourceHTML: 'HTML',
   sourceVue: 'Vue',
   sourceReact: 'React',
+  sourceMarkdown: 'Markdown',
   styling: 'Styling',
   stylingCSS: 'CSS',
   stylingTailwind: 'Tailwind',
+  stylingTailwindVariants: 'tv()',
   editorDesignLabel: 'Design JSX',
   editorHTMLCSSLabel: 'HTML and CSS',
   updating: 'Updating…',
@@ -28,5 +28,3 @@ export const codeMessageDefaults = {
   noSelectionComponents: params('{framework} components are generated for the selected layers.'),
   writeJSX: 'Write JSX'
 } as const
-
-export const codeMessages = i18n('code', codeMessageDefaults)

@@ -1,7 +1,9 @@
 import { clamp } from 'es-toolkit'
 import type { Component } from 'vue'
+import IconAnimate from '~icons/lucide/clapperboard'
 import IconCode from '~icons/lucide/code'
 import IconPages from '~icons/lucide/file'
+import IconMotion from '~icons/lucide/film'
 import IconFlow from '~icons/lucide/git-branch'
 import IconLayers from '~icons/lucide/layers-3'
 import IconLint from '~icons/lucide/list-checks'
@@ -39,6 +41,8 @@ export type DockAreaElements = {
 export const PANEL_IDS: readonly DockPanel[] = [
   'design',
   'prototype',
+  'motion',
+  'animate',
   'code',
   'ai',
   'lint',
@@ -56,6 +60,8 @@ const DROP_LINE_PX = 2
 export const iconById: Record<WorkspaceDockStoredItem, Component> = {
   design: IconDesign,
   prototype: IconPrototype,
+  motion: IconMotion,
+  animate: IconAnimate,
   code: IconCode,
   ai: IconAI,
   lint: IconLint,
@@ -70,6 +76,8 @@ export const iconById: Record<WorkspaceDockStoredItem, Component> = {
 export const legacyTestIdById: Partial<Record<WorkspaceDockStoredItem, string>> = {
   design: 'properties-tab-design',
   prototype: 'properties-tab-prototype',
+  motion: 'properties-tab-motion',
+  animate: 'properties-tab-animate',
   code: 'properties-tab-code',
   ai: 'properties-tab-ai',
   lint: 'properties-tab-lint',

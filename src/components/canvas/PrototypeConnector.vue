@@ -6,7 +6,7 @@ import { screenToWorld, worldToScreen, type ViewportTransform } from '@open-penc
 import type { Vector } from '@open-pencil/scene-graph/primitives'
 import { prototypeTarget, readPrototype } from '@open-pencil/scene-graph/prototype'
 import { focusStyles } from '@open-pencil/theme'
-import { useI18n } from '@open-pencil/vue/i18n'
+import { useMessages } from '@open-pencil/vue/i18n'
 import { useSceneComputed } from '@open-pencil/vue/internal/scene-computed'
 
 import { useEditorStore } from '@/app/editor/active-store'
@@ -18,7 +18,8 @@ const { canvas, view } = defineProps<{
   view: ViewportTransform
 }>()
 const store = useEditorStore()
-const { panels, common } = useI18n()
+const panels = useMessages('panels')
+const common = useMessages('common')
 const open = ref(false)
 const drag = shallowRef<{ pointer: number; start: Vector; point: Vector; moved: boolean } | null>(
   null

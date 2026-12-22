@@ -16,6 +16,8 @@
   "previewing": "Aperçu",
   "showInteractions": "Afficher les interactions",
   "resetPreview": "Réinitialiser",
+  "pausePreview": "Mettre le mouvement en pause",
+  "playPreview": "Lire le mouvement",
   "leavePreview": "Quitter l’aperçu ({shortcut})",
   "startPreview": "Aperçu ({shortcut})"
 }

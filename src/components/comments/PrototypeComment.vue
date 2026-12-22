@@ -4,7 +4,7 @@ import { useEventListener } from '@vueuse/core'
 import { nextTick, ref, useTemplateRef } from 'vue'
 
 import { readPrototype } from '@open-pencil/scene-graph/prototype'
-import { useCommentMessages, useCommonMessages } from '@open-pencil/vue/i18n'
+import { useMessages } from '@open-pencil/vue/i18n'
 
 import { useComments } from '@/app/comments/use'
 import { useEditorStore } from '@/app/editor/active-store'
@@ -16,8 +16,8 @@ import CommentComposer from './CommentComposer.vue'
 const { area, rootId } = defineProps<{ area: HTMLElement | null; rootId: string }>()
 const store = useEditorStore()
 const comments = useComments()
-const messages = useCommentMessages()
-const common = useCommonMessages()
+const messages = useMessages('comments')
+const common = useMessages('common')
 const picking = ref(false)
 const anchor = ref<{ point: PagePoint; sourceId: string; name: string } | null>(null)
 const composer = useTemplateRef<InstanceType<typeof CommentComposer>>('composer')

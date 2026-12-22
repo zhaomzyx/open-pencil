@@ -1,8 +1,8 @@
-import { omit } from 'es-toolkit'
 import { h, type VNode } from 'vue'
 
 import {
   BUTTON_RESET,
+  HEADING_RESET,
   type ControlModel,
   type ControlRole,
   type DesignElement,
@@ -16,6 +16,8 @@ import { wrapRole } from './controls'
 import IslandShader from './IslandShader.vue'
 import { prototypeLayer, type IslandPrototype } from './prototype'
 import type { IslandState } from './state'
+import type { IslandTimeline } from './timeline'
+import { layerTransition } from './transition'
 
 export interface IslandRenderContext {
   /** The island's layers in their current states. */
@@ -25,9 +27,28 @@ export interface IslandRenderContext {
   roles: ReadonlyMap<string, ControlRole>
   state: IslandState
   prototype?: IslandPrototype
+  /** Each control's transition declarations by its layer path; empty while motion is off. */
+  transitions: ReadonlyMap<string, Record<string, string>>
+  /**
+   * Layers kept where they are but not shown, by ID, as a presentation holds back a layer its
+   * build has not brought on or has taken off: they take no pointer or focus.
+   */
+  hidden?: ReadonlySet<string>
+  /** The timeline the layers' motion plays on, while a presentation plays one. */
+  timeline?: IslandTimeline
 }
 
-/** How a role's wrapper changes the element it wraps. */
+/** What a layer the timeline plays leaves to it: its CSS animation and its own turn. */
+const PLAYED_BY_TIMELINE = ['animation', 'transform', 'rotate']
+
+/** What a tag a part renders as styles of its own, cleared so the part keeps the design's look. */
+const TAG_RESETS: Readonly<Record<string, Record<string, string>>> = {
+  button: BUTTON_RESET,
+  h3: HEADING_RESET
+}
+
+const tagReset = (tag: string | undefined) => (tag ? TAG_RESETS[tag] : undefined)
+
 export interface ElementOverride {
   tag?: string
   style?: Record<string, string | undefined>
@@ -60,14 +81,24 @@ export function renderElement(
 ): VNode {
   // Omitted properties are removed, not cleared: a Reka part that renders through this element
   // sets them, and an `undefined` here would override it.
-  const style: Record<string, string | undefined> = {}
-  if (override.tag === 'button') Object.assign(style, BUTTON_RESET)
-  Object.assign(style, element.inlineStyle)
-  if (context.prototype && element.sourceSceneNodeId === context.rootId) {
-    style.position = 'relative'
-    style.inset = 'auto'
+  const { motion } = element
+  const timeline = motion && context.timeline?.playing ? context.timeline : undefined
+  const omitted = new Set([...(override.omit ?? []), ...(timeline ? PLAYED_BY_TIMELINE : [])])
+  const baseStyle: Record<string, string | undefined> = {
+    ...tagReset(override.tag),
+    ...element.inlineStyle,
+    // A layer keeps its element through a state change, so its new look eases in.
+    ...layerTransition(context.transitions, path)
   }
-  Object.assign(style, override.style)
+  if (context.prototype && element.sourceSceneNodeId === context.rootId) {
+    baseStyle.position = 'relative'
+    baseStyle.inset = 'auto'
+  }
+  const style = Object.fromEntries(
+    Object.entries({ ...baseStyle, ...override.style }).filter(([key]) => !omitted.has(key))
+  ) as Record<string, string | undefined>
+  if (element.sourceSceneNodeId && context.hidden?.has(element.sourceSceneNodeId))
+    style.visibility = 'hidden'
   const tag = override.tag ?? element.tagName
   const control = !!element.sourceSceneNodeId && context.roles.has(path)
   const layer =
@@ -96,6 +127,14 @@ export function renderElement(
     ...content()
   ]
   const { 'data-open-pencil-node-id': _id, ...attrs } = element.attrs
+  // A layer with motion is handed to the timeline once it is in the page, and let go after.
+  const played =
+    timeline && motion
+      ? {
+          ref: (found: unknown) =>
+            timeline.register(path, found instanceof Element ? found : null, motion)
+        }
+      : {}
   return h(
     tag,
     {
@@ -104,7 +143,8 @@ export function renderElement(
       key: path,
       'data-layer': path,
       'data-island-control': context.prototype && control ? '' : undefined,
-      style: override.omit ? omit(style, override.omit) : style,
+      style,
+      ...played,
       ...layer?.props,
       ...override.props
     },

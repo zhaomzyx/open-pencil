@@ -554,7 +554,7 @@ test('keeps Home pinned while creating and closing document tabs', async ({ page
   const tabs = page.getByTestId('tabbar-tab')
   const homeTab = page.getByRole('tab', { name: 'Home', exact: true })
   const designTab = page.getByRole('tab', { name: 'Untitled', exact: true })
-  const newFileTab = page.getByRole('tab', { name: 'New file', exact: true })
+  const newTab = page.getByRole('tab', { name: 'New tab', exact: true })
   const closeButtons = page.getByTestId('tabbar-close')
 
   await expect(home).toBeVisible()
@@ -575,13 +575,13 @@ test('keeps Home pinned while creating and closing document tabs', async ({ page
 
   await expect(home).toBeVisible()
   await expect(tabs).toHaveCount(3)
-  await expect(newFileTab).toHaveAttribute('aria-selected', 'true')
+  await expect(newTab).toHaveAttribute('aria-selected', 'true')
   await expect(page.getByLabel('Search files…')).toBeFocused()
   await expect(closeButtons).toHaveCount(2)
 
-  await newFileTab.hover()
+  await newTab.hover()
   await closeButtons.last().click()
-  await expect(newFileTab).toHaveCount(0)
+  await expect(newTab).toHaveCount(0)
   await expect(designTab).toHaveAttribute('aria-selected', 'true')
   await expect(home).toBeHidden()
 

@@ -16,11 +16,11 @@ import {
 import { createAutomationEvalHandler } from '@/app/automation/bridge/eval-handler'
 import { handleExport, handleExportJSX } from '@/app/automation/bridge/export-handlers'
 import { createFileHandlers, type AutomationFiles } from '@/app/automation/bridge/file-handlers'
-import { handleRPCFallback } from '@/app/automation/bridge/rpc-handler'
 import { handleSelection } from '@/app/automation/bridge/selection-handler'
 import {
   forgetSessionDocument,
   listAutomationDocuments,
+  prepareAutomationTarget,
   rememberSessionDocument,
   resolveAutomationTarget,
   responseWithTarget,
@@ -66,15 +66,10 @@ export function createAutomationCommandHandlers(makeFigma: FigmaFactory, files?:
     args: UnknownRecord,
     signal?: AbortSignal
   ): Promise<unknown> {
-    if (!(await target.store.preparePageNodes(target.pageId))) {
-      throw new Error(`Page "${target.pageId}" was closed before it finished loading`)
-    }
-    signal?.throwIfAborted()
     const handler = commandHandlers[command]
-    const result = handler
-      ? await handler(target, args, signal)
-      : await handleRPCFallback(target, command, args)
-    return responseWithTarget(result, target)
+    if (!handler) throw new Error(`Unknown command: ${command}`)
+    await prepareAutomationTarget(target, signal)
+    return responseWithTarget(await handler(target, args, signal), target)
   }
 
   async function handleRequest(
@@ -84,7 +79,11 @@ export function createAutomationCommandHandlers(makeFigma: FigmaFactory, files?:
     signal?: AbortSignal
   ): Promise<unknown> {
     if (command === 'list_documents') {
-      return { ok: true, result: { documents: listAutomationDocuments(store) } }
+      const chat = isRecord(args) ? readAgentSession(args.agent)?.chat : undefined
+      return {
+        ok: true,
+        result: { documents: listAutomationDocuments(store, agentChatStore(chat)) }
+      }
     }
     if (command === 'list_recent_documents') return handleListRecentFiles()
     if (command === 'agent_session_opened') {

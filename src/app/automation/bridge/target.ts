@@ -1,4 +1,4 @@
-import type { AutomationDocumentSummary } from '@open-pencil/core/rpc'
+import type { AutomationDocumentSummary } from '@open-pencil/core/tools'
 import { isRecord, type UnknownRecord } from '@open-pencil/std/records'
 
 import type { EditorStore } from '@/app/editor/active-store'
@@ -37,6 +37,17 @@ export function targetToResult(target: AutomationTarget): AutomationTargetResult
 
 export type TargetResponse = Record<string, unknown> & { target: AutomationTargetResult }
 
+/** Loads the target's page if it was never shown, so a command can read and change it. */
+export async function prepareAutomationTarget(
+  target: AutomationTarget,
+  signal?: AbortSignal
+): Promise<void> {
+  if (!(await target.store.preparePageNodes(target.pageId))) {
+    throw new Error(`Page "${target.pageId}" was closed before it finished loading`)
+  }
+  signal?.throwIfAborted()
+}
+
 export function responseWithTarget(body: unknown, target: AutomationTarget): TargetResponse {
   const targetResult = targetToResult(target)
   if (isRecord(body)) {
@@ -46,7 +57,7 @@ export function responseWithTarget(body: unknown, target: AutomationTarget): Tar
 }
 
 /**
- * `tab` when it holds a document. Home and a New file tab carry an empty editor the window never
+ * `tab` when it holds a document. Home and a New tab carry an empty editor the window never
  * shows as a design, so automation neither lists nor edits them.
  */
 function documentTab(tab: Tab | undefined): Tab | undefined {
@@ -59,7 +70,7 @@ function documentTabs(): Tab[] {
 
 const NON_DOCUMENT_TAB_NAMES: Partial<Record<Tab['kind'], string>> = {
   home: 'Home',
-  'new-file': 'a New file tab'
+  'new-file': 'a New tab'
 }
 
 /** Why a call that names no document has none to work on, and what to call instead. */
@@ -70,25 +81,35 @@ function selectedTabNotDocumentError(selected: Tab | undefined): Error {
   const next =
     open.length > 0
       ? `Pass document_id to work on an open document: ${open.join(', ')}.`
-      : 'Create one with create_document or open a file with open_document.'
+      : 'Create one with create_document, or open one.'
   return new Error(`${reason}. ${next}`)
 }
 
-export function listAutomationDocuments(activeStore: EditorStore): AutomationDocumentSummary[] {
+/**
+ * The open documents, with the tab in front marked `active` and, for an app chat's agent, its
+ * chat's document marked `chat`: the one it works on whichever tab the person brings to the front.
+ */
+export function listAutomationDocuments(
+  activeStore: EditorStore,
+  chatStore?: EditorStore
+): AutomationDocumentSummary[] {
   const activeTab = getTabForStore(activeStore)
   return documentTabs().map((tab) => {
     const pages = tab.store.graph.getPages().map((page) => ({ id: page.id, name: page.name }))
     const currentPage = tab.store.graph.getNode(tab.store.state.currentPageId)
-    const path = tab.store.getDocumentFilePath()
-    return {
+    const summary: AutomationDocumentSummary = {
       id: tab.id,
       name: tab.store.state.documentName,
-      ...(path ? { path } : {}),
+      kind: tab.store.state.documentKind,
       active: tab.id === activeTab?.id,
       current_page_id: tab.store.state.currentPageId,
       current_page_name: currentPage?.name ?? '',
       pages
     }
+    const path = tab.store.getDocumentFilePath()
+    if (path) summary.path = path
+    if (chatStore) summary.chat = tab.store === chatStore
+    return summary
   })
 }
 

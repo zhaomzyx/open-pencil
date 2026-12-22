@@ -2,6 +2,8 @@
 export type WorkspaceDockItem =
   | 'design'
   | 'prototype'
+  | 'motion'
+  | 'animate'
   | 'code'
   | 'ai'
   | 'lint'
@@ -27,11 +29,11 @@ export type WorkspaceDockEntry = {
 <script setup lang="ts">
 import { SplitterGroup, SplitterPanel, SplitterResizeHandle } from 'reka-ui'
 import { tv } from 'tailwind-variants'
-import type { VNode } from 'vue'
 import { useTemplateRef } from 'vue'
+import type { VNode } from 'vue'
 
 import { focusStyles } from '@open-pencil/theme'
-import { useI18n } from '@open-pencil/vue/i18n'
+import { useMessages } from '@open-pencil/vue/i18n'
 import { vTestId } from '@open-pencil/vue/testing'
 
 import { useInlineSide } from '@/components/ui/direction/inline-side'
@@ -60,7 +62,8 @@ defineSlots<{
   'top-override'?: () => VNode[]
 }>()
 
-const { common, panels } = useI18n()
+const common = useMessages('common')
+const panels = useMessages('panels')
 const canvasSide = useInlineSide('start')
 const topArea = useTemplateRef<HTMLElement>('topArea')
 const bottomArea = useTemplateRef<HTMLElement>('bottomArea')

@@ -14,25 +14,37 @@ import {
 
 import { resolveEditorProfile } from '@open-pencil/core'
 import { focusStyles } from '@open-pencil/theme'
-import { useI18n } from '@open-pencil/vue/i18n'
+import { useMessages } from '@open-pencil/vue/i18n'
 import { vTestId } from '@open-pencil/vue/testing'
 
+import { agentActivity } from '@/app/ai/chat/activity'
 import { useActiveEditorStoreRef, useEditorStore } from '@/app/editor/active-store'
 import { useDocumentNameRename } from '@/app/shell/menu/document-name'
 import { animationsEnabled } from '@/app/shell/motion'
-import { activeTab, openNewFileTab, useTabsStore } from '@/app/tabs'
+import {
+  menusInTabBar,
+  tabBarIsTitleBar,
+  titleBar,
+  titleBarStyle,
+  windowButtonsShown
+} from '@/app/shell/title-bar'
+import { windowButtonLayout } from '@/app/shell/title-bar/controls'
+import { activeTab, getTabsSnapshot, openNewFileTab, useTabsStore } from '@/app/tabs'
+import AgentTabIndicator from '@/components/chat/tab/AgentTabIndicator.vue'
 import { DOCUMENT_KIND_ICONS } from '@/components/document/kinds'
 import PreparationIndicator from '@/components/preparation/tab/PreparationIndicator.vue'
+import TitleBarMenu from '@/components/shell/TitleBarMenu.vue'
+import WindowControls from '@/components/shell/WindowControls.vue'
 import { useScrollOverflow } from '@/components/ui/list/useScrollOverflow'
 import Tip from '@/components/ui/overlay/Tip.vue'
 import { useTooltipUI } from '@/components/ui/overlay/tooltip'
 import tabBarTheme from '@/theme/tabs/bar'
 
-const { files, rename: renameText } = useI18n()
+const files = useMessages('files')
+const renameText = useMessages('rename')
 
 const { tabs, activeTabId, switchTab, closeTab } = useTabsStore()
 const tabBarStyles = tv(tabBarTheme)
-const baseStyles = tabBarStyles()
 const tabTitleTooltipUI = useTooltipUI({
   content: 'fixed pointer-events-none max-w-[calc(100vw-1rem)]'
 })
@@ -161,6 +173,18 @@ onBeforeUnmount(() => hideTabTitleTooltip())
 function focusNameInput(element: Element | ComponentPublicInstance | null) {
   if (element instanceof HTMLInputElement) void rename.focusInput(element)
 }
+/** The tabs, each with what its document's agent has to show on it. */
+const tabRows = computed(() => {
+  const stores = new Map(getTabsSnapshot().map((tab) => [tab.id, tab.store]))
+  return tabs.value.map((tab) => {
+    const store = tab.isHome || tab.isNewFile ? undefined : stores.get(tab.id)
+    return { ...tab, agent: store ? agentActivity(store) : null }
+  })
+})
+const showWindowButtons = computed(
+  () => titleBar.value === 'window-controls' && windowButtonsShown.value
+)
+const baseStyles = computed(() => tabBarStyles({ titleBar: tabBarIsTitleBar.value }))
 
 const scroller = useTemplateRef<HTMLElement>('scroller')
 const { overflowing, overflowStart, overflowEnd, scrollTowardHidden } = useScrollOverflow(
@@ -190,7 +214,7 @@ const modelValue = computed({
   set: (id: string) => switchTab(id)
 })
 
-/** A New file tab, as Figma's + opens: what to create, and the recent files. */
+/** A New tab, as Figma's + opens: what to create, and the recent files. */
 function createNewTab(event: MouseEvent): void {
   event.preventDefault()
   if (event.currentTarget instanceof HTMLElement) event.currentTarget.blur()
@@ -216,8 +240,16 @@ function onClose(e: MouseEvent, tabId: string) {
     v-model="modelValue"
     data-slot="tab-bar"
     activation-mode="automatic"
+    :data-tauri-drag-region="tabBarIsTitleBar ? 'deep' : undefined"
     :class="baseStyles.root()"
+    :style="titleBarStyle"
   >
+    <WindowControls
+      v-if="showWindowButtons && windowButtonLayout.left.length > 0"
+      side="left"
+      :buttons="windowButtonLayout.left"
+    />
+    <TitleBarMenu v-if="menusInTabBar" :class="baseStyles.mainMenu()" />
     <div
       ref="scroller"
       :class="baseStyles.scroller()"
@@ -226,11 +258,12 @@ function onClose(e: MouseEvent, tabId: string) {
     >
       <TabsList :class="baseStyles.list()">
         <div
-          v-for="tab in tabs"
+          v-for="tab in tabRows"
           :key="tab.id"
           data-slot="tab-item"
           class="relative"
           :data-active="tab.isActive || undefined"
+          :data-tauri-drag-region="tabBarIsTitleBar ? 'false' : undefined"
           :class="tabBarStyles({ active: tab.isActive, home: tab.isHome }).item()"
           @mousedown="onMiddleClick($event, tab.id, tab.isHome)"
           @pointerenter="showTabTitleTooltip($event, tab)"
@@ -246,7 +279,9 @@ function onClose(e: MouseEvent, tabId: string) {
             :data-dirty="tab.isDirty || undefined"
           >
             <icon-lucide-house v-if="tab.isHome" :class="baseStyles.icon()" />
+            <icon-lucide-layout-grid v-else-if="tab.isNewFile" :class="baseStyles.icon()" />
             <PreparationIndicator v-else-if="tab.isPreparing" :progress="tab.preparationProgress" />
+            <AgentTabIndicator v-else-if="tab.agent" :activity="tab.agent" :kind="tab.fileKind" />
             <component
               :is="DOCUMENT_KIND_ICONS[tab.fileKind]"
               v-else-if="tab.fileKind"
@@ -259,7 +294,7 @@ function onClose(e: MouseEvent, tabId: string) {
                 :class="baseStyles.label()"
                 @dblclick="tab.id === editableTabId && startRename()"
               >
-                {{ tab.isNewFile ? files.newFile : tab.name }}
+                {{ tab.isNewFile ? files.newTab : tab.name }}
               </span>
               <Tip v-if="tab.isDirty" :label="files.unsavedChanges" side="bottom">
                 <span
@@ -287,7 +322,7 @@ function onClose(e: MouseEvent, tabId: string) {
           />
           <Tip
             v-if="!tab.isHome"
-            :label="files.closeTab({ name: tab.isNewFile ? files.newFile : tab.name })"
+            :label="files.closeTab({ name: tab.isNewFile ? files.newTab : tab.name })"
             side="bottom"
           >
             <button
@@ -295,7 +330,7 @@ function onClose(e: MouseEvent, tabId: string) {
               data-test-id="tabbar-close"
               :class="tabBarStyles({ active: tab.isActive }).close()"
               :data-active="tab.isActive || undefined"
-              :aria-label="files.closeTab({ name: tab.isNewFile ? files.newFile : tab.name })"
+              :aria-label="files.closeTab({ name: tab.isNewFile ? files.newTab : tab.name })"
               tabindex="-1"
               @click="onClose($event, tab.id)"
             >
@@ -324,17 +359,23 @@ function onClose(e: MouseEvent, tabId: string) {
       />
       <icon-lucide-chevron-left v-else data-direction="reading" :class="baseStyles.scrollIcon()" />
     </button>
-    <Tip :label="files.newFile" side="bottom">
+    <Tip :label="files.newTab" side="bottom">
       <button
         type="button"
         data-test-id="tabbar-new"
-        :aria-label="files.newFile"
+        :aria-label="files.newTab"
         :class="baseStyles.newTab()"
         @click="createNewTab"
       >
         <icon-lucide-plus :class="baseStyles.newIcon()" />
       </button>
     </Tip>
+    <WindowControls
+      v-if="showWindowButtons && windowButtonLayout.right.length > 0"
+      side="right"
+      :buttons="windowButtonLayout.right"
+      class="ltr:ms-auto"
+    />
   </TabsRoot>
   <Teleport to="body">
     <div

@@ -16,6 +16,8 @@
   "previewing": "Просмотр",
   "showInteractions": "Показать взаимодействия",
   "resetPreview": "Сбросить",
+  "pausePreview": "Приостановить движение",
+  "playPreview": "Воспроизвести движение",
   "leavePreview": "Выйти из просмотра ({shortcut})",
   "startPreview": "Просмотр ({shortcut})"
 }

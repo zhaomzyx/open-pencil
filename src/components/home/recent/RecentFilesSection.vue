@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 
 import { useViewportKind } from '@open-pencil/vue/editor/viewport-kind'
-import { useI18n } from '@open-pencil/vue/i18n'
+import { useMessages } from '@open-pencil/vue/i18n'
 
 import { useDateFormat } from '@/app/i18n/date'
 import { forgetRecentDocument, recentDocumentKind, type RecentDocument } from '@/app/recent-files'
@@ -25,9 +25,15 @@ const kind = defineModel<DocumentKindFilter>('kind', { required: true })
 const kindOptions = computed(() => [
   { value: 'all', label: files.value.allFiles },
   { value: 'design', label: files.value.createDesign },
-  { value: 'board', label: files.value.createBoard }
+  { value: 'board', label: files.value.createBoard },
+  { value: 'slides', label: files.value.createSlides }
 ])
-const { panels, files } = useI18n()
+const libraryMessages = useMessages('panels/libraries')
+const files = useMessages('files')
+const emptyMessage = computed(() => {
+  if (kind.value === 'board') return files.value.noRecentBoards
+  return kind.value === 'slides' ? files.value.noRecentSlides : files.value.noRecentDesigns
+})
 const { isTouch } = useViewportKind()
 const dates = useDateFormat()
 const previewURL = workspace.previewURL
@@ -57,7 +63,11 @@ function formattedDate(updatedAt: string): string {
         <h1 class="text-base font-semibold">{{ files.recentFiles }}</h1>
         <p class="mt-0.5 text-xs text-muted">{{ files.recentFilesDescription }}</p>
       </div>
-      <div class="col-span-2 flex items-center justify-end gap-1 sm:col-span-1">
+      <!-- Filtering and arranging nothing would only be noise before the first file. -->
+      <div
+        v-if="hasRecentFiles"
+        class="col-span-2 flex items-center justify-end gap-1 sm:col-span-1"
+      >
         <AppSelect
           v-model="kind"
           :label="files.fileKind"
@@ -71,8 +81,8 @@ function formattedDate(updatedAt: string): string {
           :label="files.recentFiles"
           :size="isTouch ? 'touch' : 'md'"
           :options="[
-            { value: 'grid', label: panels.gridView },
-            { value: 'list', label: panels.listView }
+            { value: 'grid', label: libraryMessages.gridView },
+            { value: 'list', label: libraryMessages.listView }
           ]"
         >
           <template #option="{ option }">
@@ -128,7 +138,7 @@ function formattedDate(updatedAt: string): string {
       v-else-if="!query"
       class="rounded-lg border border-dashed border-border px-4 py-8 text-center text-xs text-muted"
     >
-      {{ kind === 'board' ? files.noRecentBoards : files.noRecentDesigns }}
+      {{ emptyMessage }}
     </p>
 
     <!-- The search matches files of another kind only. -->

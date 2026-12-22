@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 
 import { formatShortcut } from '@open-pencil/vue/editor/commands'
-import { useI18n } from '@open-pencil/vue/i18n'
+import { useMessages } from '@open-pencil/vue/i18n'
 
 import { isCloudBinding } from '@/app/cloud/integration'
 import { useEditorStore } from '@/app/editor/active-store'
@@ -26,7 +26,9 @@ const { item, placement, previewing, previewDisabled } = defineProps<{
 
 const emit = defineEmits<{ openFlow: []; togglePreview: [] }>()
 const store = useEditorStore()
-const { collaboration, editor, panels } = useI18n()
+const collaboration = useMessages('collaboration')
+const editor = useMessages('editor')
+const panels = useMessages('panels')
 const canvasSide = useInlineSide('start')
 const cloud = computed(() => isCloudBinding(store.getStorageBinding()))
 if (item === 'share') provideCollabPanel()
